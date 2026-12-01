@@ -23,7 +23,34 @@ Notes:
  * const { serializer, mimeType } = require('@jscad/json-serializer')
  */
 
-const { utils } = require('@jscad/modeling')
+const { geometries, utils } = require('@jscad/modeling')
+
+// Geometries are transformed lazily, i.e. a transform is stored in 'transforms'
+// and only applied to the vertices when the geometry is accessed. The vertices
+// therefore do not reflect the latest transform until it is applied, and the
+// other serializers always apply it before writing any coordinates.
+//
+// Apply the pending transforms to a shallow clone, so the saved vertices match
+// the transformed geometry (e.g. an attached part) without mutating the
+// caller's geometries.
+const applyTransforms = (object) => {
+  if (geometries.geom2.isA(object)) {
+    const clone = geometries.geom2.clone(object)
+    geometries.geom2.toSides(clone) // updates the sides and resets transforms
+    return clone
+  }
+  if (geometries.geom3.isA(object)) {
+    const clone = geometries.geom3.clone(object)
+    geometries.geom3.toPolygons(clone) // updates the polygons and resets transforms
+    return clone
+  }
+  if (geometries.path2.isA(object)) {
+    const clone = geometries.path2.clone(object)
+    geometries.path2.toPoints(clone) // updates the points and resets transforms
+    return clone
+  }
+  return object
+}
 
 // Replace all typed arrays in geometries with standard Arrays
 // NOTE: 'this' in replacer is the object in which key was found
@@ -60,6 +87,9 @@ const serialize = (options, ...objects) => {
   options = Object.assign({}, defaults, options)
 
   objects = utils.flatten(objects)
+
+  // apply any pending transforms, so the saved vertices follow the transforms
+  objects = objects.map((object) => applyTransforms(object))
 
   options.statusCallback && options.statusCallback({ progress: 0 })
 
